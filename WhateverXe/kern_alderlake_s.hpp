@@ -20,8 +20,10 @@ struct GT : XELP::SmallGTResources {
     }
 };
 static_assert(sizeof(GT)==6*sizeof(uint32_t),"Preserve GT resource layout");
-// The donor has three Combo clock slots. D/E need a separate clock allocator.
+// The donor has three clock-table entries. D/E HDMI uses entry A only as
+// an operand template; the serialized clock adapter keeps its physical owner.
 constexpr uint32_t ComboBackendMask=XELP::ADLSComboBackend::mask(XELP::Donor::C004FC1A); // physical A/TC1/TC2, PHY A/B/C
+constexpr uint32_t ExtendedHDMIMask=PortMask&~ComboBackendMask;
 struct Port {
     uint32_t ddi {},phy {},buffer {},clock {},clockShift {},clockOff {},hpd {};
     static bool resolve(uint32_t ddi,Port &out) {
@@ -65,6 +67,7 @@ struct Wiring {
     uint32_t hdmi {},dp {},excluded {},pin[XELP::PortCount] {},panel {};
     bool valid {};
     uint32_t selected() const {return hdmi|dp|panel;}
+    uint32_t backend() const {return ComboBackendMask|(hdmi&ExtendedHDMIMask);}
     bool hasDP(uint32_t d) const {return valid && d<XELP::PortCount && (dp&(1U<<d));}
     bool matches(const uint32_t *c,bool wantDP) const {
         if(!valid || !c || c[0]>=XELP::PortCount ||
@@ -104,7 +107,7 @@ struct Wiring {
         return ready && boundDP(platform,c) && hpdCaller && caller==hpdCaller && requested==4 ? 1 : requested;
     }
     bool apply(void *platform,size_t bytes) const {
-        if(!valid || !selected() || (panel&~1U) || (panel&(hdmi|dp)) || (selected()&~ComboBackendMask) || !platform || bytes<0x1C0)return false;
+        if(!valid || !selected() || (panel&~1U) || (panel&(hdmi|dp)) || (selected()&~backend()) || (hdmi&~PortMask) || !platform || bytes<0x1C0)return false;
         auto p=static_cast<uint8_t *>(platform);
         if(p[0x12]!=9)return false;
         // The exact donor's platform tail selects no TCON / Camellia / Banksia.
@@ -127,7 +130,7 @@ struct Wiring {
         if(panel)*reinterpret_cast<uint32_t *>(p+0x190)=0;
         return true;
     }
-    static Wiring fromFirmware(const XELP::VBT::Ports &ports) {
+    static Wiring fromFirmware(const XELP::VBT::Ports &ports,bool extendedHDMI=false) {
         Wiring out;
         if(!ports.valid())return out;
         out.excluded=ports.present;
@@ -136,10 +139,13 @@ struct Wiring {
             if(XELP::PanelPower::select(ports.panel,zero,0,0,0).valid){out.panel=1;out.excluded&=~1U;}
         }
         for(unsigned d=0;d<XELP::PortCount;++d) {
-            if(!(ports.present&ComboBackendMask&(1U<<d)))continue;
+            if(!(ports.present&(extendedHDMI?PortMask:ComboBackendMask)&(1U<<d)))continue;
             const auto &p=ports.port[d];Port port;
             if(!Port::resolve(d,port) || XELP::VBT::ddi(XELP::Family::AlderLakeS,p.dvo)!=d)continue;
             const bool isHDMI=p.fixedTMDS();
+            // The extra clock path is qualified for fixed TMDS only. Do not
+            // turn a firmware DP record into HDMI or admit an AUX backend.
+            if((ExtendedHDMIMask&(1U<<d)) && !isHDMI)continue;
             const bool isDP=(p.type&0x14)==0x14 && !(p.type&(0x1000|0x400|0x20|1)) &&
                 !(p.flags&0x17) && !(p.capabilities&3);
             if(!isHDMI && !isDP)continue;
@@ -171,7 +177,7 @@ struct PLL {
 // PHY A has a native table: validate it and correct its duplicated lane2 slot.
 inline bool comboRegisters(uint32_t ddi,uint32_t *registers,size_t count) {
     Port port;
-    if(!Port::resolve(ddi,port) || !(ComboBackendMask&(1U<<ddi)) || !registers ||
+    if(!Port::resolve(ddi,port) || !registers ||
        count!=0x128/4 || registers[4]!=port.buffer ||
        registers[(0x64C-0x580)/4]!=(ddi?0x46100+4*ddi:0))return false;
     const uint32_t offsets[]={

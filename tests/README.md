@@ -270,6 +270,22 @@ separate from CPU assertions.
 
 ## Selecting and requiring checks
 
+`adls_extended_hdmi` follows firmware-derived fixed TMDS through production
+wiring, native record adaptation and the shared probe consumer for ADL-S PHY
+D/E (Linux v6.12 `intel_bios.c` / `i915_reg.h`). It retains default exclusion
+and rejects DP, USB-C and missing DDC. The clock cases check physical owner
+reservations, partial-enable teardown, exhaustion and D/E mux fields without
+changing bank 0 or another PHY. `adls_clock_guard` and `adls_clock_runtime`
+exercise the production admission and serialized power/owner transaction;
+`compat_producer` connects WEX's real producer to the complete Compat export,
+including rejection before binding when the extra capability is missing.
+The donor's existing clock tables remain three entries; D/E HDMI borrows A's
+operands only inside the qualified native clock bodies. `adls_clock_native`
+retains optional exact-original execution and its pinned input requirement.
+Default CPU CI does not execute that optional replay or any physical hardware.
+Run `--require adls_extended_hdmi --require adls_clock_guard
+--require adls_clock_runtime --require compat_producer` for this contract.
+
 ```sh
 python3 tools/test.py --list
 python3 tools/test.py --only profile_admission --only display13_power_dispatch

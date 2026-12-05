@@ -42,7 +42,7 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Headers" Lilu.kext/Contents/Resources/Headers
           ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Library" Lilu.kext/Contents/Resources/Library
       - name: CPU tests
-        run: python3 tools/test.py
+        run: python3 tools/test.py --require adls_extended_hdmi --require adls_clock_guard --require adls_clock_runtime --require compat_producer
       - name: Build DEBUG
         run: python3 tools/build.py --output build/DEBUG
       - name: Build RELEASE
@@ -72,6 +72,14 @@ jobs:
             build/tests/**/results.json
           if-no-files-found: ignore
           retention-days: 14
+      - name: Upload matching experimental Compat
+        uses: actions/upload-artifact@v4
+        with:
+          name: Experimental-Compat
+          path: |
+            build/DEBUG/AppleIntelTGLCompat.kext/**
+            build/RELEASE/AppleIntelTGLCompat.kext/**
+          if-no-files-found: error
 
   release:
     name: Create draft release

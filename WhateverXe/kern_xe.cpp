@@ -4471,7 +4471,8 @@ bool XE::xelpBindProbe(void *controller) {
     XELP::ProbeConfig config;config.profile=xeProfile;
     if(adlsDisplaySelected) {
         if(!tglHDMIWiringApplied || !adlsWiring.valid || !adlsWiring.selected())return false;
-        config.combo=adlsWiring.selected();config.comboBackend=AlderLakeS::ComboBackendMask;
+        if((adlsWiring.hdmi&AlderLakeS::ExtendedHDMIMask) && !adlsExtendedProbeReady)return false;
+        config.combo=adlsWiring.selected();config.comboBackend=adlsWiring.backend();
         config.excluded=adlsWiring.excluded;
     } else if(xeProfile.display==XELP::Display::XeD) {
         if(!tglHDMIWiringApplied || !tglTCWiringLoaded || !tglTCWiring.valid)return false;
@@ -4738,6 +4739,8 @@ bool XE::processKext(KernelPatcher &patcher, size_t index, mach_vm_address_t add
             xelpProviderProbe=probe;xelpProviderConfigureProbe=configure;
             const auto query=patcher.solveSymbol<mach_vm_address_t>(index,"_xelpProbeCapabilities",address,size);
             patcher.clearError();
+            adlsExtendedProbeReady=query>=address && query-address<size &&
+                (reinterpret_cast<XELP::QueryProbeCapabilities>(query)(XELP::ProbeCapabilityABI,XELP::ProbeABI)&XELP::ProbeADLSExtendedHDMI);
             display13DPProbeReady=query>=address && query-address<size &&
                 XELP::display13ProbeCapable(reinterpret_cast<XELP::QueryProbeCapabilities>(query));
             display13PanelProbeReady=query>=address && query-address<size &&
@@ -14408,17 +14411,22 @@ bool XE::processKextFull(KernelPatcher &patcher, size_t index, mach_vm_address_t
    if(adlsDisplaySelected) {
     // Keep the physical DDI in every port/power/display object. Only the
     // native Combo PLL indices are translated, under the firmware-route entry
-    // guards below (physical 0/3/4 >> 1 gives PHY 0/1/2). The removed instructions are profiling counters.
-    const uint8_t adlsClockOnFind[]={0x48,0xff,0x05,0xbe,0x86,0x07,0x00,0x48,0x63,0x00,0x48,0x83,0xf8,0x03};
-    const uint8_t adlsClockOnReplace[]={0x48,0x63,0x00,0x48,0xd1,0xe8,0x90,0x48,0x83,0xf8,0x03,0x0f,0x1f,0x00};
+    // guards below. A/TC1/TC2 retain their entries; TC3/TC4 borrow
+    // entry A, with all PLL and mux operands translated under the clock lock.
+    // The removed instructions are profiling counters and redundant index guards.
+    // adlsClockTarget independently validates every physical port before entry.
+    const uint8_t adlsClockOnFind[]={0x48,0xff,0x05,0xbe,0x86,0x07,0x00,0x48,0x63,0x00,0x48,0x83,0xf8,0x03,0x0f,0x83,0xc9,0x01,0x00,0x00};
+    const uint8_t adlsClockOnReplace[]={0x8b,0x00,0x83,0xf8,0x05,0x72,0x04,0x31,0xc0,0xeb,0x02,0xd1,0xe8,0x90,0x90,0x90,0x90,0x90,0x90,0x90};
+    const uint8_t adlsClockExtendedFind[]={0x48,0xff,0x05,0x88,0x84,0x07,0x00,0x49,0x8b,0xb6,0x48,0x05,0x00,0x00,0x8b,0x0e};
+    const uint8_t adlsClockExtendedReplace[]={0x49,0x8b,0xb6,0x48,0x05,0x00,0x00,0x8b,0x0e,0x83,0xf9,0x05,0x72,0x02,0x31,0xc9};
     const uint8_t adlsClockSelectCPLLFind[]={0x83,0xc8,0x10};
     const uint8_t adlsClockSelectCPLLReplace[]={0x83,0xc8,0x20};
     const uint8_t adlsClockSelectCFind[]={0x83,0xf9,0x02};
     const uint8_t adlsClockSelectCReplace[]={0x83,0xf9,0x04};
     const uint8_t adlsClockSelectFind[]={0x83,0xf9,0x01};
     const uint8_t adlsClockSelectReplace[]={0x83,0xf9,0x03};
-    const uint8_t adlsClockOffFind[]={0x48,0xff,0x05,0xe9,0x79,0x07,0x00,0x48,0x8b,0x8b,0x48,0x05,0x00,0x00,0x4c,0x63,0x21,0x49,0x83,0xfc,0x03};
-    const uint8_t adlsClockOffReplace[]={0x48,0x8b,0x8b,0x48,0x05,0x00,0x00,0x4c,0x63,0x21,0x49,0xd1,0xec,0x90,0x49,0x83,0xfc,0x03,0x0f,0x1f,0x00};
+    const uint8_t adlsClockOffFind[]={0x48,0xff,0x05,0xe9,0x79,0x07,0x00,0x48,0x8b,0x8b,0x48,0x05,0x00,0x00,0x4c,0x63,0x21,0x49,0x83,0xfc,0x03,0x0f,0x83,0xc3,0x00,0x00,0x00};
+    const uint8_t adlsClockOffReplace[]={0x48,0x8b,0x8b,0x48,0x05,0x00,0x00,0x44,0x8b,0x21,0x41,0x83,0xfc,0x05,0x72,0x05,0x45,0x31,0xe4,0xeb,0x03,0x41,0xd1,0xec,0x90,0x90,0x90};
     // ADL-S GMBUS uses pins 1,9..12. The wrapper admits VBT-wired
     // pins only; extend the donor's legacy range check before MMIO.
     const uint8_t adlsClockBusFind[]={0x83,0x7d,0xcc,0x08,0x72,0x2a};
@@ -14432,6 +14440,7 @@ bool XE::processKextFull(KernelPatcher &patcher, size_t index, mach_vm_address_t
     struct Site {uint32_t offset;const uint8_t *find,*replace;size_t bytes;};
     const Site sites[]={{0x6CFD3,adlsClockOnFind,adlsClockOnReplace,sizeof(adlsClockOnFind)},
      {0x6D4A2,adlsClockSelectCPLLFind,adlsClockSelectCPLLReplace,sizeof(adlsClockSelectCPLLFind)},
+     {0x6D209,adlsClockExtendedFind,adlsClockExtendedReplace,sizeof(adlsClockExtendedFind)},
      {0x6D219,adlsClockSelectCFind,adlsClockSelectCReplace,sizeof(adlsClockSelectCFind)},
      {0x6D222,adlsClockSelectFind,adlsClockSelectReplace,sizeof(adlsClockSelectFind)},
      {0x6DCA8,adlsClockOffFind,adlsClockOffReplace,sizeof(adlsClockOffFind)},
@@ -15081,9 +15090,9 @@ bool XE::tglLoadHDMIWiring(IOService *provider) {
    self->tglHDMIB=false;
    // The legacy five-word property addresses TGL Combo A/B/C, not ADL-S.
    if(provider && provider->getProperty("tgl-hdmi-wiring"))return false;
-   self->adlsWiring=AlderLakeS::Wiring::fromFirmware(self->firmwarePorts);
+   self->adlsWiring=AlderLakeS::Wiring::fromFirmware(self->firmwarePorts,checkKernelArgument("-wex-adls-extended-hdmi"));
    self->tglHDMIB=self->adlsWiring.valid && self->adlsWiring.selected();
-   uint32_t routes[]={self->adlsWiring.hdmi,self->adlsWiring.dp,self->adlsWiring.excluded,AlderLakeS::ComboBackendMask,self->adlsWiring.panel};
+   uint32_t routes[]={self->adlsWiring.hdmi,self->adlsWiring.dp,self->adlsWiring.excluded,self->adlsWiring.backend(),self->adlsWiring.panel};
    IORegistryEntry::getRegistryRoot()->setProperty("ADLSFirmwareRoutes",routes,sizeof(routes));
   }
   return self->tglHDMIB;
@@ -18599,10 +18608,12 @@ uint32_t XE::wrapTGLTopDDC(void *fb, int connection, uint32_t block, uint32_t ty
 }
 
 uint32_t XE::wrapTGLRegisterRead(void *access, unsigned long reg) {
- if(comboClockAccess(access))reg=comboClockTransaction.translation.reg(reg,XELPComboClock::donorPC(callbackXE->framebufferClockImage,reinterpret_cast<uintptr_t>(__builtin_return_address(0))));
+ const auto clockPC=XELPComboClock::donorPC(callbackXE->framebufferClockImage,reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
+ if(comboClockAccess(access))reg=comboClockTransaction.translation.reg(reg,clockPC);
  const bool trace=tglTransitionRegister(reg);
  if(trace)tglTransitionRecord(35,false,access,reg,tglConnectionCaller(__builtin_return_address(0)),0);
 	auto value = FunctionCast(wrapTGLRegisterRead, callbackXE->orgTGLRegisterRead)(access, reg);
+ if(comboClockAccess(access))value=comboClockTransaction.translation.readMux(reg,value,clockPC);
  if(trace)tglTransitionRecord(35,true,access,reg,tglConnectionCaller(__builtin_return_address(0)),value);
 	const auto caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
 	auto s = callbackXE;
@@ -20226,10 +20237,11 @@ bool XE::adlsClockTarget(void *controller,void *port,void *otherPort) {
     if(!config)return false;
     AlderLakeS::Port route;uint32_t slot;
     return self->adlsWiring.bound(self->tglPlatformCopy,config) &&
-        XELP::ADLSComboBackend::clockSlot(XELP::Donor::C004FC1A,config[0],slot) &&
-        AlderLakeS::Port::resolve(config[0],route) && slot==route.phy && access &&
+        (XELP::ADLSComboBackend::clockSlot(XELP::Donor::C004FC1A,config[0],slot) ||
+         (config[0]>=5 && config[0]<=6 && config[2]==2)) &&
+        AlderLakeS::Port::resolve(config[0],route) && access &&
         *reinterpret_cast<void **>(p+0x578)==access && *reinterpret_cast<uint32_t *>(p+0x5B8)==route.phyBase()+0x10C &&
-        *reinterpret_cast<uint32_t *>(access+0x60)>=0x1642C8;
+        *reinterpret_cast<uint32_t *>(access+0x60)>=(config[0]>=5?0x16BC00U:0x1642C8U);
 }
 
 bool XE::comboClockTarget(void *controller,void *port,void *otherPort) {
@@ -20287,6 +20299,7 @@ bool XE::comboBeginClock(void *controller,void *port,bool enable,bool &keepPLL,v
     XELPComboClock::ClockSnapshot snapshot;
     snapshot.layout=s->adlsDisplaySelected?XELPComboClock::Layout::ADLS:
         s->display13FramebufferRequested?XELPComboClock::Layout::Display13:XELPComboClock::Layout::TGL;
+    if(s->adlsDisplaySelected && ddi>=5)snapshot.layout=XELPComboClock::Layout::ADLSExtended;
     snapshot.mux[0]=comboClockRead(access,0x164280);
     if(s->adlsDisplaySelected)snapshot.mux[1]=comboClockRead(access,0x1642BC);
     for(unsigned i=0;i<snapshot.pllCount();++i){XELPComboClock::PLL pll;XELPComboClock::PLL::resolve(i,pll);snapshot.enable[i]=comboClockRead(access,pll.enable);}
@@ -20330,7 +20343,7 @@ void XE::comboEndClock() {
     auto &t=comboClockTransaction;
     auto tr=t.translation;XELPComboClock::PLL pll;
     const auto state=XELPComboClock::PLL::resolve(tr.pll,pll)?comboClockRead(t.access,pll.enable):0;
-    const auto mux=comboClockRead(t.access,0x164280);
+    const auto mux=comboClockRead(t.access,tr.physicalMux());
     if(!tr.enabling && (t.keepPLL || !(state&0xCC000000U)))t.allocation.binding[tr.phy]=0;
     uint32_t record[]={2,tr.phy,tr.pll,tr.enabling,t.keepPLL,t.before.mux[0],t.before.mux[1],mux,state};
     __atomic_store_n(&t.thread,0,__ATOMIC_RELEASE);
@@ -20345,6 +20358,16 @@ void XE::comboClockTranslateWrite(void *access,unsigned long &reg,uint32_t &valu
     const auto pc=XELPComboClock::donorPC(callbackXE->framebufferClockImage,caller);
     const auto &tr=comboClockTransaction.translation;
     reg=tr.reg(reg,pc);
+    if(tr.extended() && tr.caller(pc) && reg==tr.physicalMux()) {
+        const auto old=comboClockRead(access,reg);
+        value=tr.writeMux(tr.mux(value,pc),old,pc);
+        XELPComboClock::Port route(tr.phy);
+        if(tr.enabling && ((old^value)&(3U<<route.clockShift))) {
+            if(!(old&route.clockOff))comboClockWrite(access,reg,old|route.clockOff);
+            comboClockWrite(access,reg,value|route.clockOff);
+        }
+        return;
+    }
     if(reg==0x164280 && tr.enabling && pc==0x6D77E) {
         value=tr.mux(value,pc);
         tr.prepareMux([&](uint32_t r){return comboClockRead(access,r);},
@@ -20590,6 +20613,9 @@ void XE::wrapTGLEnableCombo(void *port) {
         if(!config || !callbackXE->adlsPortInitReady)return;
         // PHY A also supplies the shared reference even with no wired port.
         if(config[0]==0) {FunctionCast(wrapTGLEnableCombo,callbackXE->orgTGLEnableCombo)(port);return;}
+        // The last native enumeration also initializes the selected D/E
+        // register banks. It does not enumerate five native clock slots.
+        const bool lastSlot=config[0]==2;
         // Native startup enumerates PHY slots 0..2, not physical DDI IDs.
         if(config[0]==1 || config[0]==2) {
             if(!callbackXE->tglPortByDDI)return;
@@ -20600,6 +20626,17 @@ void XE::wrapTGLEnableCombo(void *port) {
         if(callbackXE->adlsWiring.bound(callbackXE->tglPlatformCopy,config) &&
            AlderLakeS::Port::resolve(config[0],route) && *reinterpret_cast<uint32_t *>(b+0x5B8)==route.phyBase()+0x10C)
             FunctionCast(wrapTGLEnableCombo,callbackXE->orgTGLEnableCombo)(port);
+        if(lastSlot && callbackXE->tglPortByDDI)for(unsigned ddi=5;ddi<=6;++ddi) {
+            if(!(callbackXE->adlsWiring.hdmi&(1U<<ddi)))continue;
+            auto extra=reinterpret_cast<void *(*)(uint32_t)>(callbackXE->tglPortByDDI)(ddi);
+            auto e=static_cast<uint8_t *>(extra);
+            auto cfg=e?*reinterpret_cast<uint32_t **>(e+0x548):nullptr;
+            AlderLakeS::Port physical;
+            if(callbackXE->adlsWiring.bound(callbackXE->tglPlatformCopy,cfg) &&
+               AlderLakeS::Port::resolve(ddi,physical) && cfg[0]==ddi &&
+               *reinterpret_cast<uint32_t *>(e+0x5B8)==physical.phyBase()+0x10C)
+                FunctionCast(wrapTGLEnableCombo,callbackXE->orgTGLEnableCombo)(extra);
+        }
         return;
     }
 	const bool absent = callbackXE->tglActive && config && config[0] == 2 &&

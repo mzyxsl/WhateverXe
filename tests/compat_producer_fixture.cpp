@@ -44,6 +44,7 @@ struct XE {
     XELP::ProbePort xelpProviderProbe=providerProbe;
     XELP::ConfigureProbe xelpProviderConfigureProbe=xelpConfigureDisplay;
     bool adlsDisplaySelected=false,tglHDMIWiringApplied=false,tglTCWiringLoaded=false;
+ bool adlsExtendedProbeReady=false;
     TGLHDMIWiring tglHDMIWiring;
     AlderLakeS::Wiring adlsWiring;
     TGLTCWiring tglTCWiring;
@@ -100,7 +101,7 @@ int main(int argc,char **argv) {
     const uint32_t panel[]={0,0,0,0,2,0x18},comboB[]={1,2,1,0,0x400,0x201};
     memcpy(donor+0x20,panel,sizeof(panel));memcpy(donor+0x38,comboB,sizeof(comboB));
     memcpy(platform,donor,sizeof(platform));
-    const bool tgl=!strncmp(mode,"tgl",3),adls=!strcmp(mode,"adls");
+    const bool tgl=!strncmp(mode,"tgl",3),adls=!strncmp(mode,"adls",4);
     pci.identity=tgl?0x9A498086:adls?0x46908086:!strncmp(mode,"adln",4)?0x46D28086:0x46A68086;
     pci.revision=adls?12:0;controller.provider=&pci;xe.xeProfile=XELP::deviceProfile(&pci);
     map.address=reinterpret_cast<uintptr_t>(mmio.data());map.bytes=0x1000000;
@@ -125,6 +126,15 @@ int main(int argc,char **argv) {
     } else if(adls){
         xe.adlsDisplaySelected=xe.tglHDMIWiringApplied=true;
         xe.adlsWiring.valid=true;xe.adlsWiring.hdmi=8;xe.adlsWiring.pin[3]=9;selected=3;
+        if(strstr(mode,"extended")) {
+            selected=6;xe.adlsWiring.hdmi=0x40;xe.adlsWiring.pin[6]=12;
+            xe.adlsExtendedProbeReady=(xelpProbeCapabilities(XELP::ProbeCapabilityABI,XELP::ProbeABI)&XELP::ProbeADLSExtendedHDMI)!=0;
+            if(strstr(mode,"old-provider")) {
+                xe.adlsExtendedProbeReady=false;
+                assert(!xe.xelpBindProbe(&controller) && !probeBindingState && !controller.retains);
+                return 0;
+            }
+        }
         assert(xe.adlsWiring.apply(platform,sizeof(platform)));
     } else {
         xe.adlnTopologyController=&controller;xe.display13FBTopologyHooksReady=true;

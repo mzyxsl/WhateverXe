@@ -26,6 +26,7 @@ struct XE {
  XELP::Profile xeProfile=XELP::identify(0x46A68086,12,0x9A498086);
  XELP::VBT::Ports firmwarePorts;
  bool adlpDisplaySelected=true,adlsDisplaySelected=false,tglHDMIWiringApplied=false,tglTCWiringLoaded=false;
+ bool adlsExtendedProbeReady=false;
  bool display13PanelProbeReady=true,display13PanelPowerReady=true;
  bool dsiResourcesReady=false,profileReady=true;
  bool prepareDSIFirmware(IOService *){return profileReady;}
@@ -33,7 +34,7 @@ struct XE {
  bool display13DPAltProbeReady=true,display13TCDPProbeReady=true,display13DPProbeReady=false,display13FBSSTHooksReady=true,display13FBAUXHooksReady=true;
  uintptr_t xelpProviderProbe=1,xelpProviderConfigureProbe=reinterpret_cast<uintptr_t>(configure);
  void *adlnTopologyController=(void*)1;Display13OutputWiring adlnOutputWiring,tglHDMIWiring;
- struct {bool valid=false;unsigned excluded=0;unsigned selected(){return 0;}}adlsWiring;
+ AlderLakeS::Wiring adlsWiring;
  struct {bool valid=false;unsigned typeC=0,excluded=0;}tglTCWiring;
  unsigned tglAUXParentMask=0;unsigned tglTCProbeMask(){return 0;}
  Display13OutputWiring display13BoardWiring(IOService *);

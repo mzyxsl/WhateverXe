@@ -81,6 +81,19 @@ int main(){
  mmio[0x45404]=3;mmio[0x164280]=UINT32_MAX;
  assert(!XE::comboBeginClock(ctl,port,true,keep));
  assert(!refs && !lock.depth && getCount==putCount && !comboClockTransaction.thread);
+ // D/E keep distinct physical owners while borrowing donor clock entry A.
+ for(unsigned ddi:{5U,6U}) {
+  comboClockTransaction.allocation={};config[0]=ddi;
+  mmio={{0x45404,3},{0x164280,0x01e07c00},{0x1642bc,0x30},
+        {0x46010,0},{0x46014,0},{0x46018,0},{0x46030,0}};
+  assert(XE::comboBeginClock(ctl,port,true,keep));
+  assert(comboClockTransaction.translation.phy==ddi-2);
+  assert(comboClockTransaction.allocation.binding[ddi-2]==1);
+  XE::comboEndClock();assert(!refs && !lock.depth);
+  assert(XE::comboBeginClock(ctl,port,false,keep));XE::comboEndClock();
+  assert(!comboClockTransaction.allocation.binding[ddi-2]);
+ }
+ config[0]=0;
  // TGL and Display13 must never scan or allocate ADL-S extra PLL banks.
  for(bool d13:{false,true}) {
   xe.adlsDisplaySelected=false;xe.display13FramebufferRequested=d13;

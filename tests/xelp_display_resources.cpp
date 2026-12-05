@@ -24,7 +24,8 @@ int main() {
   ProbeConfig c;c.profile=identify(0x46908086,12);c.combo=mask;
   c.comboBackend=ADLSComboBackend::mask(c.profile.donor);
   assert(c.valid()==(mask && !(mask&~0x19U)));
-  c.comboBackend=ADLSComboResources::physicalMask();assert(!c.valid());
+  c.comboBackend=ADLSComboResources::physicalMask();
+  assert(c.valid()==(mask && !(mask&~0x79U) && (mask&0x60U)==0x60U));
  }
  assert(!ADLSComboBackend::mask(Donor::Unknown));
  puts("PASS physical PHY mapping separate from donor slots: 96 slot cases and 512 provider masks, no D/E resource inference");
