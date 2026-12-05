@@ -24,6 +24,8 @@ struct IORegistryEntry {
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
 #define arrsize(a) (sizeof(a)/sizeof(a[0]))
 uintptr_t testCaller=0x100;
+bool extendedHDMI=false;
+bool checkKernelArgument(const char *name){return !strcmp(name,"-wex-adls-extended-hdmi") && extendedHDMI;}
 #define __builtin_return_address(n) reinterpret_cast<void *>(testCaller)
 void clock_get_uptime(uint64_t *p){*p=0;}void absolutetime_to_nanoseconds(uint64_t t,uint64_t *p){*p=t;}
 void *current_thread(){return reinterpret_cast<void *>(1);}
