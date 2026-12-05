@@ -42,7 +42,7 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Headers" Lilu.kext/Contents/Resources/Headers
           ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Library" Lilu.kext/Contents/Resources/Library
       - name: CPU tests
-        run: python3 tools/test.py --require adls_extended_hdmi --require adls_clock_guard --require adls_clock_runtime --require compat_producer
+        run: python3 tools/test.py --require adls_extended_hdmi --require adls_extended_startup --require adls_clock_guard --require adls_clock_runtime --require compat_producer
       - name: Build DEBUG
         run: python3 tools/build.py --output build/DEBUG
       - name: Build RELEASE

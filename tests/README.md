@@ -279,6 +279,11 @@ changing bank 0 or another PHY. `adls_clock_guard` and `adls_clock_runtime`
 exercise the production admission and serialized power/owner transaction;
 `compat_producer` connects WEX's real producer to the complete Compat export,
 including rejection before binding when the extra capability is missing.
+`adls_extended_startup` executes the production port-register initialization
+and complete ADL-S Combo enumeration branch; only the inherited HAL init and
+electrical PHY enable are modeled leaves. It checks that the last native slot
+reaches the selected physical D/E object and rejects cloned/foreign/unready
+objects without dispatching an excluded port.
 The donor's existing clock tables remain three entries; D/E HDMI borrows A's
 operands only inside the qualified native clock bodies. `adls_clock_native`
 retains optional exact-original execution and its pinned input requirement.
